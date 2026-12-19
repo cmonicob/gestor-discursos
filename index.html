@@ -7,16 +7,22 @@
   <title>Gestor de Discursos</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="styles.css" />
-  <!-- Només s'utilitza si actives la sincronització amb Google Drive -->
+  <!-- Només s'utilitza si actives la sincronització amb Google Drive / Sheets -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
   <div class="app-shell">
-    <!-- Navegació lateral (escriptori) / inferior (mòbil) -->
-    <aside class="sidebar">
-      <div class="brand">
-        <span class="brand-dot"></span>
-        <span>Gestor Discursos</span>
+    <!-- Fons fosc per al menú desplegable en mòbil -->
+    <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
+
+    <!-- Menú lateral (fix a escriptori / drawer desplegable a Android i mòbil) -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-head">
+        <div class="brand">
+          <span class="brand-dot"></span>
+          <span>Gestor Discursos</span>
+        </div>
+        <button class="icon-btn drawer-close" id="sidebarClose" aria-label="Tancar menú">&times;</button>
       </div>
       <nav class="nav" id="mainNav">
         <button class="nav-btn active" data-view="resum">Resum</button>
@@ -26,15 +32,33 @@
         <button class="nav-btn" data-view="catalegs">Sales i Discursos</button>
         <button class="nav-btn" data-view="dades">Dades / Sync</button>
       </nav>
-      <div class="sidebar-foot" id="ownHallBadge"></div>
+      <div class="sidebar-foot">
+        <button class="btn btn-primary btn-block hidden" id="btnInstallDrawer" style="margin-bottom:10px">Instal·lar app</button>
+        <div id="ownHallBadge"></div>
+      </div>
     </aside>
 
     <!-- Contingut principal -->
     <main class="main">
       <header class="topbar">
-        <h1 id="pageTitle">Resum</h1>
+        <div class="topbar-left">
+          <button class="icon-btn menu-toggle" id="menuToggle" aria-label="Obrir menú">
+            <span class="hamburger"></span>
+          </button>
+          <h1 id="pageTitle">Resum</h1>
+          <span id="modeBadge" class="badge badge-orange hidden">DEMO</span>
+        </div>
         <div class="topbar-actions" id="topbarActions"></div>
       </header>
+
+      <!-- Banner discret d'instal·lació PWA (Android / Chrome / Edge) -->
+      <div id="installBanner" class="install-banner hidden">
+        <span>Vols instal·lar <strong>Gestor de Discursos</strong> com una app?</span>
+        <div class="install-banner-actions">
+          <button class="btn btn-sm btn-primary" id="btnInstallBanner">Instal·lar</button>
+          <button class="icon-btn" id="btnDismissInstall" aria-label="Tancar">&times;</button>
+        </div>
+      </div>
 
       <section id="viewContainer" class="content"></section>
     </main>

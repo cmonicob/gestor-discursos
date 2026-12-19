@@ -1,10 +1,13 @@
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "gestor_discursos_db_v1";
+  const STORAGE_KEY_REAL = "gestor_discursos_db_v1";
+  const STORAGE_KEY_DEMO = "gestor_discursos_db_demo_v1";
+  const MODE_KEY = "gestor_discursos_mode_v1";
 
   const state = {
     view: "resum",
+    mode: "demo",
     db: null,
     filters: {
       progTipus: "TOTS",
@@ -16,6 +19,56 @@
       suplentData: todayISO()
     }
   };
+
+  /* -------------------- INSTAL·LACIÓ PWA (ANDROID / CHROME / EDGE) -------------------- */
+  let deferredInstallPrompt = null;
+
+  function isStandalone() {
+    return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  }
+
+  function updateInstallUI() {
+    const show = Boolean(deferredInstallPrompt) && !isStandalone();
+    const banner = document.getElementById("installBanner");
+    const drawerBtn = document.getElementById("btnInstallDrawer");
+    if (banner) banner.classList.toggle("hidden", !show);
+    if (drawerBtn) drawerBtn.classList.toggle("hidden", !show);
+  }
+
+  async function triggerInstall() {
+    if (!deferredInstallPrompt) {
+      showToast("Obre el menú del navegador i prem 'Instal·lar aplicació'.");
+      return;
+    }
+    deferredInstallPrompt.prompt();
+    const { outcome } = await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    updateInstallUI();
+    if (outcome === "accepted") showToast("Aplicació instal·lada correctament!");
+  }
+
+  window.addEventListener("beforeinstallprompt", e => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    updateInstallUI();
+  });
+
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
+    updateInstallUI();
+    showToast("Aplicació instal·lada!");
+  });
+
+  /* -------------------- MENÚ LATERAL / DRAWER MÒBIL -------------------- */
+  function openDrawer() {
+    document.getElementById("sidebar").classList.add("open");
+    document.getElementById("sidebarBackdrop").classList.remove("hidden");
+  }
+
+  function closeDrawer() {
+    document.getElementById("sidebar").classList.remove("open");
+    document.getElementById("sidebarBackdrop").classList.add("hidden");
+  }
 
   /* -------------------- UTILITATS -------------------- */
   function uid(prefix) {
@@ -53,6 +106,14 @@
     el.classList.remove("hidden");
     clearTimeout(showToast._t);
     showToast._t = setTimeout(() => el.classList.add("hidden"), 2600);
+  }
+
+  function parseBool(v, fallback = false) {
+    if (typeof v === "boolean") return v;
+    const s = String(v ?? "").trim().toLowerCase();
+    if (s === "true" || s === "1" || s === "si" || s === "sí") return true;
+    if (s === "false" || s === "0" || s === "no") return false;
+    return fallback;
   }
 
   /* -------------------- DADES I PERSISTÈNCIA -------------------- */
@@ -102,21 +163,59 @@
     };
   }
 
+  function createEmptyData() {
+    return {
+      meta: {
+        schema_version: 1,
+        updated_at: new Date().toISOString(),
+        device_id: "local-pwa"
+      },
+      sales: [],
+      discursos: [],
+      discursants: [],
+      programacio: []
+    };
+  }
+
+  function getActiveStorageKey() {
+    return state.mode === "demo" ? STORAGE_KEY_DEMO : STORAGE_KEY_REAL;
+  }
+
+  function loadMode() {
+    const saved = localStorage.getItem(MODE_KEY);
+    if (saved === "real" || saved === "demo") {
+      state.mode = saved;
+    } else {
+      // Si ja hi ha dades reals desades d'una versió anterior, mantenim mode real per seguretat
+      state.mode = localStorage.getItem(STORAGE_KEY_REAL) ? "real" : "demo";
+    }
+  }
+
+  function setMode(newMode) {
+    if (newMode !== "demo" && newMode !== "real") return;
+    state.mode = newMode;
+    localStorage.setItem(MODE_KEY, newMode);
+    loadDB();
+    render();
+    showToast(newMode === "demo" ? "Mode DEMO activat (dades de prova)" : "Mode REAL activat");
+  }
+
   function loadDB() {
+    const key = getActiveStorageKey();
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(key);
       if (raw) {
         state.db = JSON.parse(raw);
         return;
       }
     } catch (_) { /* ignore */ }
-    state.db = createSeedData();
+    state.db = state.mode === "demo" ? createSeedData() : createEmptyData();
     saveDB();
   }
 
   function saveDB() {
     state.db.meta.updated_at = new Date().toISOString();
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.db));
+    localStorage.setItem(getActiveStorageKey(), JSON.stringify(state.db));
   }
 
   /* -------------------- HELPERS DE DOMINI -------------------- */
@@ -198,14 +297,19 @@
     document.querySelectorAll(".nav-btn").forEach(btn => {
       btn.classList.toggle("active", btn.dataset.view === view);
     });
+    closeDrawer();
     render();
   }
 
   function render() {
     const own = getOwnHall();
-    document.getElementById("ownHallBadge").textContent = own
-      ? `Sala pròpia: ${own.nom}`
-      : "Cap sala pròpia definida";
+    const isDemo = state.mode === "demo";
+    document.getElementById("ownHallBadge").textContent =
+      (isDemo ? "[DEMO] " : "") + (own ? `Sala pròpia: ${own.nom}` : "Cap sala pròpia definida");
+    const modeBadge = document.getElementById("modeBadge");
+    if (modeBadge) {
+      modeBadge.classList.toggle("hidden", !isDemo);
+    }
 
     const titles = {
       resum: "Resum i Agenda",
@@ -231,7 +335,7 @@
 
   /* -------------------- VISTA 1: RESUM -------------------- */
   function renderResum(container, actions) {
-    actions.innerHTML = `<button class="btn btn-primary" id="btnQuickAddProg">+ Nova programació</button>`;
+    actions.innerHTML = `<button class="btn btn-primary" id="btnQuickAddProg">+ Nova</button>`;
     actions.querySelector("#btnQuickAddProg").onclick = () => openProgModal();
 
     const today = todayISO();
@@ -320,7 +424,7 @@
 
   /* -------------------- VISTA 2: PROGRAMACIÓ -------------------- */
   function renderProgramacio(container, actions) {
-    actions.innerHTML = `<button class="btn btn-primary" id="btnAddProg">+ Afegir programació</button>`;
+    actions.innerHTML = `<button class="btn btn-primary" id="btnAddProg">+ Afegir</button>`;
     actions.querySelector("#btnAddProg").onclick = () => openProgModal();
 
     const f = state.filters;
@@ -682,7 +786,7 @@
 
   /* -------------------- VISTA 4: DISCURSANTS -------------------- */
   function renderDiscursants(container, actions) {
-    actions.innerHTML = `<button class="btn btn-primary" id="btnAddPers">+ Nou discursant</button>`;
+    actions.innerHTML = `<button class="btn btn-primary" id="btnAddPers">+ Nou</button>`;
     actions.querySelector("#btnAddPers").onclick = () => openDiscursantModal();
 
     const own = getOwnHall();
@@ -993,26 +1097,39 @@
     });
   }
 
-  /* -------------------- SINCRONITZACIÓ GOOGLE DRIVE API v3 -------------------- */
+  /* -------------------- SINCRONITZACIÓ GOOGLE DRIVE (JSON) + GOOGLE SHEETS -------------------- */
   const DRIVE_CFG_KEY = "gestor_discursos_gdrive_cfg_v1";
   const DRIVE_FILE_NAME = "discursos_db.json";
-  // Scope 'drive' necessari per llegir i modificar fitxers compartits entre diferents comptes
-  const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive";
+  const SHEET_DEFAULT_TITLE = "Gestor de Discursos BD";
+  const SHEET_TABS = ["sales", "discursos", "discursants", "programacio", "meta"];
+  // Scopes per poder compartir tant fitxers JSON de Drive com fulls de càlcul de Google Sheets entre comptes
+  const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/spreadsheets";
 
   let gdriveToken = null;
   let gdriveTokenClient = null;
 
   function loadDriveCfg() {
     try {
-      return JSON.parse(localStorage.getItem(DRIVE_CFG_KEY)) || {
+      const parsed = JSON.parse(localStorage.getItem(DRIVE_CFG_KEY)) || {};
+      return {
+        backend: parsed.backend === "sheets" ? "sheets" : "json",
+        clientId: parsed.clientId || "",
+        sharedFileId: parsed.sharedFileId || "",
+        spreadsheetId: parsed.spreadsheetId || "",
+        fileId: parsed.fileId || null,
+        lastSyncRemoteTime: parsed.lastSyncRemoteTime || null,
+        lastSyncLocalAt: parsed.lastSyncLocalAt || null
+      };
+    } catch (_) {
+      return {
+        backend: "json",
         clientId: "",
         sharedFileId: "",
+        spreadsheetId: "",
         fileId: null,
         lastSyncRemoteTime: null,
         lastSyncLocalAt: null
       };
-    } catch (_) {
-      return { clientId: "", sharedFileId: "", fileId: null, lastSyncRemoteTime: null, lastSyncLocalAt: null };
     }
   }
 
@@ -1067,23 +1184,25 @@
     });
   }
 
-  async function driveFindFile(token) {
+  async function driveGetMeta(token, fileId) {
+    const res = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=id,name,modifiedTime,trashed`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (res.status === 404) {
+      throw new Error("No s'ha trobat el fitxer compartit (comprova l'ID o els permisos de compartició).");
+    }
+    if (!res.ok) throw new Error(`Error accedint al fitxer (${res.status})`);
+    const meta = await res.json();
+    if (meta.trashed) throw new Error("El fitxer està a la paperera de Google Drive.");
+    return meta;
+  }
+
+  /* --- Backend 1: JSON a Google Drive --- */
+  async function driveFindJsonFile(token) {
     const cfg = loadDriveCfg();
     const explicitId = extractDriveFileId(cfg.sharedFileId);
-
-    if (explicitId) {
-      const res = await fetch(
-        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(explicitId)}?fields=id,name,modifiedTime,trashed`,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      if (res.status === 404) {
-        throw new Error("No s'ha trobat el fitxer compartit (comprova l'ID o els permisos de compartició).");
-      }
-      if (!res.ok) throw new Error(`Error accedint al fitxer compartit (${res.status})`);
-      const meta = await res.json();
-      if (meta.trashed) throw new Error("El fitxer compartit està a la paperera de Google Drive.");
-      return meta;
-    }
+    if (explicitId) return driveGetMeta(token, explicitId);
 
     const q = encodeURIComponent(`name = '${DRIVE_FILE_NAME}' and trashed = false`);
     const res = await fetch(
@@ -1095,16 +1214,16 @@
     return data.files?.[0] || null;
   }
 
-  async function driveDownload(token, fileId) {
+  async function driveDownloadJson(token, fileId) {
     const res = await fetch(
-      `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`,
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
       { headers: { Authorization: `Bearer ${token}` } }
     );
-    if (!res.ok) throw new Error(`Error descarregant dades (${res.status})`);
+    if (!res.ok) throw new Error(`Error descarregant JSON (${res.status})`);
     return res.json();
   }
 
-  async function driveUpload(token, existingFileId) {
+  async function driveUploadJson(token, existingFileId) {
     const metadata = existingFileId
       ? { mimeType: "application/json" }
       : { name: DRIVE_FILE_NAME, mimeType: "application/json" };
@@ -1115,7 +1234,7 @@
     form.append("file", new Blob([bodyJson], { type: "application/json" }));
 
     const url = existingFileId
-      ? `https://www.googleapis.com/upload/drive/v3/files/${existingFileId}?uploadType=multipart&fields=id,modifiedTime`
+      ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(existingFileId)}?uploadType=multipart&fields=id,modifiedTime`
       : `https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,modifiedTime`;
 
     const res = await fetch(url, {
@@ -1123,91 +1242,382 @@
       headers: { Authorization: `Bearer ${token}` },
       body: form
     });
-    if (!res.ok) throw new Error(`Error pujant fitxer (${res.status})`);
+    if (!res.ok) throw new Error(`Error pujant JSON (${res.status})`);
     return res.json();
   }
 
+  /* --- Backend 2: Google Sheets (Excel de Google) --- */
+  function dbToSheetValues(db) {
+    return {
+      sales: [
+        ["id", "nom", "es_propia", "activa", "contacte", "notes"],
+        ...db.sales.map(s => [s.id, s.nom, s.es_propia ? "TRUE" : "FALSE", s.activa ? "TRUE" : "FALSE", s.contacte || "", s.notes || ""])
+      ],
+      discursos: [
+        ["id", "numero", "titol", "actiu"],
+        ...db.discursos.map(d => [d.id, d.numero, d.titol, d.actiu ? "TRUE" : "FALSE"])
+      ],
+      discursants: [
+        ["id", "nom", "telefon", "sala_id", "actiu", "data_alta", "data_baixa", "discursos_ids", "notes"],
+        ...db.discursants.map(p => [
+          p.id, p.nom, p.telefon || "", p.sala_id,
+          p.actiu ? "TRUE" : "FALSE", p.data_alta || "", p.data_baixa || "",
+          (p.discursos_ids || []).join(","), p.notes || ""
+        ])
+      ],
+      programacio: [
+        ["id", "data", "tipus", "discursant_id", "discurs_id", "sala_id", "estat", "notes"],
+        ...db.programacio.map(ev => [
+          ev.id, ev.data, ev.tipus, ev.discursant_id, ev.discurs_id, ev.sala_id, ev.estat, ev.notes || ""
+        ])
+      ],
+      meta: [
+        ["key", "value"],
+        ["schema_version", String(db.meta?.schema_version || 1)],
+        ["updated_at", db.meta?.updated_at || new Date().toISOString()],
+        ["device_id", db.meta?.device_id || "local-pwa"]
+      ]
+    };
+  }
+
+  function rowsToObjects(rows) {
+    if (!rows || rows.length < 2) return [];
+    const headers = rows[0].map(h => String(h).trim());
+    return rows.slice(1)
+      .filter(r => r.some(cell => String(cell ?? "").trim() !== ""))
+      .map(r => {
+        const obj = {};
+        headers.forEach((h, i) => { obj[h] = r[i] ?? ""; });
+        return obj;
+      });
+  }
+
+  function sheetValuesToDb(valueRanges) {
+    const byTab = {};
+    for (const vr of valueRanges) {
+      const name = String(vr.range || "").split("!")[0].replaceAll("'", "");
+      byTab[name] = vr.values || [];
+    }
+
+    const salesRows = rowsToObjects(byTab.sales);
+    const discRows = rowsToObjects(byTab.discursos);
+    const persRows = rowsToObjects(byTab.discursants);
+    const progRows = rowsToObjects(byTab.programacio);
+    const metaRows = rowsToObjects(byTab.meta);
+
+    const meta = { schema_version: 1, updated_at: new Date().toISOString(), device_id: "sheets-sync" };
+    metaRows.forEach(m => {
+      if (m.key === "schema_version") meta.schema_version = Number(m.value) || 1;
+      if (m.key === "updated_at" && m.value) meta.updated_at = String(m.value);
+      if (m.key === "device_id" && m.value) meta.device_id = String(m.value);
+    });
+
+    return {
+      meta,
+      sales: salesRows.map(r => ({
+        id: String(r.id).trim(),
+        nom: String(r.nom).trim(),
+        es_propia: parseBool(r.es_propia, false),
+        activa: parseBool(r.activa, true),
+        contacte: String(r.contacte || ""),
+        notes: String(r.notes || "")
+      })).filter(s => s.id),
+      discursos: discRows.map(r => ({
+        id: String(r.id).trim(),
+        numero: Number(r.numero) || 0,
+        titol: String(r.titol).trim(),
+        actiu: parseBool(r.actiu, true)
+      })).filter(d => d.id),
+      discursants: persRows.map(r => ({
+        id: String(r.id).trim(),
+        nom: String(r.nom).trim(),
+        telefon: String(r.telefon || ""),
+        sala_id: String(r.sala_id || "").trim(),
+        actiu: parseBool(r.actiu, true),
+        data_alta: r.data_alta ? String(r.data_alta) : null,
+        data_baixa: r.data_baixa ? String(r.data_baixa) : null,
+        discursos_ids: String(r.discursos_ids || "").split(",").map(x => x.trim()).filter(Boolean),
+        notes: String(r.notes || "")
+      })).filter(p => p.id),
+      programacio: progRows.map(r => ({
+        id: String(r.id).trim(),
+        data: String(r.data || "").trim(),
+        tipus: String(r.tipus || "ENTRANT").trim(),
+        discursant_id: String(r.discursant_id || "").trim(),
+        discurs_id: String(r.discurs_id || "").trim(),
+        sala_id: String(r.sala_id || "").trim(),
+        estat: String(r.estat || "CONFIRMAT").trim(),
+        notes: String(r.notes || "")
+      })).filter(ev => ev.id)
+    };
+  }
+
+  async function sheetsCreateNew(token) {
+    const res = await fetch("https://sheets.googleapis.com/v4/spreadsheets", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        properties: { title: SHEET_DEFAULT_TITLE },
+        sheets: SHEET_TABS.map(title => ({ properties: { title } }))
+      })
+    });
+    if (!res.ok) throw new Error(`Error creant Google Sheet (${res.status}). Assegura't d'haver activat Google Sheets API.`);
+    return res.json();
+  }
+
+  async function sheetsEnsureTabs(token, spreadsheetId) {
+    const res = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties.title`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (!res.ok) throw new Error(`Error llegint pestanyes del Google Sheet (${res.status}).`);
+    const meta = await res.json();
+    const existing = new Set((meta.sheets || []).map(s => s.properties.title));
+    const missing = SHEET_TABS.filter(t => !existing.has(t));
+    if (missing.length === 0) return;
+
+    const addRes = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          requests: missing.map(title => ({ addSheet: { properties: { title } } }))
+        })
+      }
+    );
+    if (!addRes.ok) throw new Error(`Error creant pestanyes (${addRes.status}).`);
+  }
+
+  async function sheetsDownload(token, spreadsheetId) {
+    await sheetsEnsureTabs(token, spreadsheetId);
+    const ranges = SHEET_TABS.map(t => `ranges=${encodeURIComponent(`${t}!A1:Z5000`)}`).join("&");
+    const res = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values:batchGet?${ranges}`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (!res.ok) throw new Error(`Error descarregant dades del Google Sheet (${res.status}).`);
+    const data = await res.json();
+    return sheetValuesToDb(data.valueRanges || []);
+  }
+
+  async function sheetsUpload(token, spreadsheetId) {
+    await sheetsEnsureTabs(token, spreadsheetId);
+    const tables = dbToSheetValues(state.db);
+
+    // Netegem les pestanyes abans d'escriure per evitar files antigues sobrants
+    const clearRes = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values:batchClear`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ ranges: SHEET_TABS.map(t => `${t}!A1:Z5000`) })
+      }
+    );
+    if (!clearRes.ok) throw new Error(`Error netejant el Google Sheet (${clearRes.status}).`);
+
+    const updateRes = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values:batchUpdate`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          valueInputOption: "RAW",
+          data: SHEET_TABS.map(t => ({
+            range: `${t}!A1`,
+            values: tables[t]
+          }))
+        })
+      }
+    );
+    if (!updateRes.ok) throw new Error(`Error escrivint al Google Sheet (${updateRes.status}).`);
+    return driveGetMeta(token, spreadsheetId);
+  }
+
+  /* --- Accions unificades de sincronització --- */
   async function handleDriveConnect() {
     try {
-      setDriveStatus("Connectant amb Google Drive...");
+      setDriveStatus("Connectant amb Google...");
       const token = await ensureGoogleAuth();
-      const file = await driveFindFile(token);
       const cfg = loadDriveCfg();
-      if (file) {
-        cfg.fileId = file.id;
-        saveDriveCfg(cfg);
-        setDriveStatus(`Connectat. Fitxer trobat (ID: ${file.id} · modificat: ${new Date(file.modifiedTime).toLocaleString("ca-ES")}).`);
+      if (cfg.backend === "sheets") {
+        const sheetId = extractDriveFileId(cfg.spreadsheetId);
+        if (sheetId) {
+          const meta = await driveGetMeta(token, sheetId);
+          setDriveStatus(`Connectat a Google Sheets (${meta.name} · modificat: ${new Date(meta.modifiedTime).toLocaleString("ca-ES")}).`);
+        } else {
+          setDriveStatus("Connectat. Enganxa l'enllaç d'un Google Sheet o prem 'Crear Google Sheet nou'.");
+        }
       } else {
-        setDriveStatus("Connectat. Encara no existeix discursos_db.json; prem 'Pujar canvis' per crear-lo.");
+        const file = await driveFindJsonFile(token);
+        if (file) {
+          cfg.fileId = file.id;
+          saveDriveCfg(cfg);
+          setDriveStatus(`Connectat a JSON (ID: ${file.id} · modificat: ${new Date(file.modifiedTime).toLocaleString("ca-ES")}).`);
+        } else {
+          setDriveStatus("Connectat. Encara no existeix discursos_db.json; prem 'Pujar canvis' per crear-lo.");
+        }
       }
-      showToast("Connectat a Google Drive");
+      showToast("Connectat a Google");
+    } catch (err) {
+      setDriveStatus(err.message, true);
+    }
+  }
+
+  async function handleCreateNewSheet() {
+    try {
+      setDriveStatus("Creant full de càlcul nou a Google Drive...");
+      const token = await ensureGoogleAuth();
+      const created = await sheetsCreateNew(token);
+      const sheetId = created.spreadsheetId;
+      const cfg = loadDriveCfg();
+      cfg.backend = "sheets";
+      cfg.spreadsheetId = sheetId;
+      saveDriveCfg(cfg);
+      const meta = await sheetsUpload(token, sheetId);
+      cfg.lastSyncRemoteTime = meta.modifiedTime;
+      cfg.lastSyncLocalAt = new Date().toISOString();
+      saveDriveCfg(cfg);
+      render();
+      setDriveStatus(`Google Sheet creat i omplert correctament (ID: ${sheetId}).`);
+      showToast("Google Sheet creat!");
     } catch (err) {
       setDriveStatus(err.message, true);
     }
   }
 
   async function handleDrivePull() {
+    if (state.mode === "demo") {
+      if (!confirm("Estàs en Mode DEMO. Per descarregar la base de dades real del núvol, es canviarà automàticament a Mode REAL. Vols continuar?")) return;
+      state.mode = "real";
+      localStorage.setItem(MODE_KEY, "real");
+      loadDB();
+    }
     try {
-      setDriveStatus("Baixant dades de Google Drive...");
-      const token = await ensureGoogleAuth();
-      const file = await driveFindFile(token);
-      if (!file) {
-        setDriveStatus("No s'ha trobat cap fitxer discursos_db.json a Google Drive.", true);
-        return;
-      }
-      const remoteDb = await driveDownload(token, file.id);
-      if (!remoteDb.sales || !remoteDb.discursants || !remoteDb.discursos || !remoteDb.programacio) {
-        throw new Error("El fitxer remot no té un format vàlid.");
-      }
-      state.db = remoteDb;
-      saveDB();
       const cfg = loadDriveCfg();
-      cfg.fileId = file.id;
-      cfg.lastSyncRemoteTime = file.modifiedTime;
-      cfg.lastSyncLocalAt = new Date().toISOString();
-      saveDriveCfg(cfg);
-      render();
-      showToast("Dades descarregades de Drive");
+      setDriveStatus(cfg.backend === "sheets" ? "Baixant dades de Google Sheets..." : "Baixant JSON de Google Drive...");
+      const token = await ensureGoogleAuth();
+
+      if (cfg.backend === "sheets") {
+        const sheetId = extractDriveFileId(cfg.spreadsheetId);
+        if (!sheetId) {
+          setDriveStatus("Indica primer l'enllaç o ID del Google Sheet.", true);
+          return;
+        }
+        const meta = await driveGetMeta(token, sheetId);
+        const remoteDb = await sheetsDownload(token, sheetId);
+        if (remoteDb.sales.length === 0 && remoteDb.discursos.length === 0 && remoteDb.discursants.length === 0) {
+          setDriveStatus("El Google Sheet està buit. Prem 'Pujar canvis' per omplir-lo amb les dades locals.", true);
+          return;
+        }
+        state.db = remoteDb;
+        saveDB();
+        cfg.lastSyncRemoteTime = meta.modifiedTime;
+        cfg.lastSyncLocalAt = new Date().toISOString();
+        saveDriveCfg(cfg);
+        render();
+        showToast("Dades baixades de Google Sheets");
+      } else {
+        const file = await driveFindJsonFile(token);
+        if (!file) {
+          setDriveStatus("No s'ha trobat cap fitxer discursos_db.json a Google Drive.", true);
+          return;
+        }
+        const remoteDb = await driveDownloadJson(token, file.id);
+        if (!remoteDb.sales || !remoteDb.discursants || !remoteDb.discursos || !remoteDb.programacio) {
+          throw new Error("El fitxer JSON remot no té un format vàlid.");
+        }
+        state.db = remoteDb;
+        saveDB();
+        cfg.fileId = file.id;
+        cfg.lastSyncRemoteTime = file.modifiedTime;
+        cfg.lastSyncLocalAt = new Date().toISOString();
+        saveDriveCfg(cfg);
+        render();
+        showToast("Dades baixades del JSON");
+      }
     } catch (err) {
       setDriveStatus(err.message, true);
     }
   }
 
   async function handleDrivePush(forceOverwrite = false) {
+    if (state.mode === "demo") {
+      showToast("Canvia a Mode REAL abans de pujar canvis al núvol.");
+      setDriveStatus("Estàs en Mode DEMO: no es pugen dades de prova al núvol.", true);
+      return;
+    }
     try {
+      const cfg = loadDriveCfg();
       setDriveStatus("Comprovant versió remota...");
       const token = await ensureGoogleAuth();
-      const remoteFile = await driveFindFile(token);
-      const cfg = loadDriveCfg();
 
-      if (
-        !forceOverwrite &&
-        remoteFile &&
-        cfg.lastSyncRemoteTime &&
-        new Date(remoteFile.modifiedTime).getTime() > new Date(cfg.lastSyncRemoteTime).getTime()
-      ) {
-        openDriveConflictModal(remoteFile, token);
-        setDriveStatus("Conflicte detectat: la versió de Drive és més recent.", true);
-        return;
+      if (cfg.backend === "sheets") {
+        const sheetId = extractDriveFileId(cfg.spreadsheetId);
+        if (!sheetId) {
+          setDriveStatus("Indica l'enllaç/ID del Google Sheet o prem 'Crear Google Sheet nou'.", true);
+          return;
+        }
+        const remoteMeta = await driveGetMeta(token, sheetId);
+        if (
+          !forceOverwrite &&
+          cfg.lastSyncRemoteTime &&
+          new Date(remoteMeta.modifiedTime).getTime() > new Date(cfg.lastSyncRemoteTime).getTime()
+        ) {
+          openDriveConflictModal(remoteMeta, token, "sheets");
+          setDriveStatus("Conflicte detectat: el Google Sheet és més recent.", true);
+          return;
+        }
+        setDriveStatus("Pujant canvis a Google Sheets...");
+        const updated = await sheetsUpload(token, sheetId);
+        cfg.lastSyncRemoteTime = updated.modifiedTime;
+        cfg.lastSyncLocalAt = new Date().toISOString();
+        saveDriveCfg(cfg);
+        setDriveStatus(`Pujat a Google Sheets (${new Date(updated.modifiedTime).toLocaleString("ca-ES")}).`);
+        showToast("Canvis pujats a Google Sheets");
+      } else {
+        const remoteFile = await driveFindJsonFile(token);
+        if (
+          !forceOverwrite &&
+          remoteFile &&
+          cfg.lastSyncRemoteTime &&
+          new Date(remoteFile.modifiedTime).getTime() > new Date(cfg.lastSyncRemoteTime).getTime()
+        ) {
+          openDriveConflictModal(remoteFile, token, "json");
+          setDriveStatus("Conflicte detectat: la versió de Drive és més recent.", true);
+          return;
+        }
+        setDriveStatus("Pujant JSON a Google Drive...");
+        const updated = await driveUploadJson(token, remoteFile ? remoteFile.id : null);
+        cfg.fileId = updated.id;
+        cfg.lastSyncRemoteTime = updated.modifiedTime;
+        cfg.lastSyncLocalAt = new Date().toISOString();
+        saveDriveCfg(cfg);
+        setDriveStatus(`Pujat correctament (ID: ${updated.id} · ${new Date(updated.modifiedTime).toLocaleString("ca-ES")}).`);
+        showToast("JSON pujat a Google Drive");
       }
-
-      setDriveStatus("Pujant canvis a Google Drive...");
-      const updated = await driveUpload(token, remoteFile ? remoteFile.id : null);
-      cfg.fileId = updated.id;
-      cfg.lastSyncRemoteTime = updated.modifiedTime;
-      cfg.lastSyncLocalAt = new Date().toISOString();
-      saveDriveCfg(cfg);
-      setDriveStatus(`Pujat correctament (ID: ${updated.id} · ${new Date(updated.modifiedTime).toLocaleString("ca-ES")}).`);
-      showToast("Canvis pujats a Google Drive");
     } catch (err) {
       setDriveStatus(err.message, true);
     }
   }
 
-  function openDriveConflictModal(remoteFile, token) {
+  function openDriveConflictModal(remoteFile, token, backend) {
+    const label = backend === "sheets" ? "El Google Sheet" : `El fitxer ${DRIVE_FILE_NAME}`;
     const html = `
       <p class="muted" style="margin-top:0">
-        El fitxer <code>${DRIVE_FILE_NAME}</code> de Google Drive s'ha modificat el
+        ${label} s'ha modificat el
         <strong>${new Date(remoteFile.modifiedTime).toLocaleString("ca-ES")}</strong>,
         després de la teva última sincronització.
       </p>
@@ -1215,7 +1625,7 @@
       <div class="modal-footer">
         <button class="btn" id="btnConflictCancel">Cancel·lar</button>
         <button class="btn btn-blue" id="btnConflictPull">Descarregar versió remota</button>
-        <button class="btn btn-danger" id="btnConflictOverwrite">Sobreescriure Drive</button>
+        <button class="btn btn-danger" id="btnConflictOverwrite">Sobreescriure remot</button>
       </div>
     `;
     openModal("Conflicte de sincronització", html, body => {
@@ -1223,11 +1633,12 @@
       body.querySelector("#btnConflictPull").onclick = async () => {
         closeModal();
         try {
-          const remoteDb = await driveDownload(token, remoteFile.id);
+          const remoteDb = backend === "sheets"
+            ? await sheetsDownload(token, remoteFile.id)
+            : await driveDownloadJson(token, remoteFile.id);
           state.db = remoteDb;
           saveDB();
           const cfg = loadDriveCfg();
-          cfg.fileId = remoteFile.id;
           cfg.lastSyncRemoteTime = remoteFile.modifiedTime;
           cfg.lastSyncLocalAt = new Date().toISOString();
           saveDriveCfg(cfg);
@@ -1250,49 +1661,151 @@
     const lastSyncTxt = cfg.lastSyncLocalAt
       ? new Date(cfg.lastSyncLocalAt).toLocaleString("ca-ES")
       : "Encara no sincronitzat";
+    const isSheets = cfg.backend === "sheets";
 
+    const isDemo = state.mode === "demo";
     container.innerHTML = `
       <div class="card">
-        <h3 class="card-title">Còpia de seguretat i intercanvi local (JSON)</h3>
-        <p class="muted">Totes les dades es desen instantàniament al navegador. Pots exportar una còpia de seguretat en qualsevol moment.</p>
-        <div class="toolbar" style="margin-top:12px">
+        <h3 class="card-title">Mode de dades (Demo / Real)</h3>
+        <div class="mode-switch">
+          <div class="mode-option ${isDemo ? "active" : ""}" id="optModeDemo">
+            <strong>Mode Demo (proves)</strong>
+            <span>Dades d'exemple separades. No afecta les dades reals.</span>
+          </div>
+          <div class="mode-option ${!isDemo ? "active" : ""}" id="optModeReal">
+            <strong>Mode Real (producció)</strong>
+            <span>Comença buit i net fins que afegeixis, importis o sincronitzis.</span>
+          </div>
+        </div>
+        <div class="toolbar" style="margin-bottom:0">
+          ${isDemo
+            ? `<button class="btn btn-sm" id="btnResetDemo">Restablir dades de prova</button>`
+            : `<button class="btn btn-sm btn-danger" id="btnClearReal">Buidar dades reals locals</button>`}
+          <span class="muted">Actiu: <strong>${isDemo ? "DEMO" : "REAL"}</strong> · ${state.db.sales.length} sales, ${state.db.discursants.length} discursants, ${state.db.programacio.length} actes</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">Sincronització al núvol (tria el format)</h3>
+        <div class="mode-switch">
+          <div class="mode-option ${!isSheets ? "active" : ""}" id="optBackendJson">
+            <strong>Fitxer JSON (Google Drive)</strong>
+            <span>Més ràpid, compacte i ideal com a còpia única</span>
+          </div>
+          <div class="mode-option ${isSheets ? "active" : ""}" id="optBackendSheets">
+            <strong>Google Sheets (Excel de Google)</strong>
+            <span>Editable com a full de càlcul en 5 pestanyes</span>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Client ID d'OAuth 2.0 (Google Cloud)</label>
+          <input type="text" id="driveClientId" class="input" placeholder="Ex: 123456789-abc.apps.googleusercontent.com" value="${esc(cfg.clientId)}" />
+        </div>
+
+        ${isSheets ? `
+          <div class="form-group">
+            <label>Enllaç o ID del Google Sheet compartit</label>
+            <input type="text" id="driveSpreadsheetId" class="input" placeholder="Enganxa l'enllaç de Google Sheets o crea'n un de nou" value="${esc(cfg.spreadsheetId || "")}" />
+            <div class="muted" style="font-size:11.5px">Cal activar <strong>Google Drive API</strong> i <strong>Google Sheets API</strong> al teu projecte de Google Cloud.</div>
+          </div>
+        ` : `
+          <div class="form-group">
+            <label>Enllaç o ID del fitxer JSON compartit (opcional)</label>
+            <input type="text" id="driveSharedFileId" class="input" placeholder="Enganxa l'enllaç de Google Drive o l'ID del fitxer" value="${esc(cfg.sharedFileId || "")}" />
+          </div>
+        `}
+
+        <div class="toolbar" style="margin-top:10px">
+          <button class="btn" id="btnSaveDriveCfg">Desar configuració</button>
+          ${isSheets ? `<button class="btn" id="btnCreateSheet">Crear Google Sheet nou</button>` : ""}
+          <button class="btn btn-blue" id="btnDriveConnect">Connectar Google</button>
+          <button class="btn btn-primary" id="btnDrivePush">Pujar canvis</button>
+          <button class="btn" id="btnDrivePull">Baixar canvis</button>
+        </div>
+
+        <div id="driveStatus" class="muted" style="margin-top:6px">
+          Mode actiu: <strong>${isSheets ? "Google Sheets" : "JSON"}</strong> · Última sincronització: <strong>${lastSyncTxt}</strong>${gdriveToken ? " · Sessió activa" : ""}
+        </div>
+        ${isSheets && cfg.spreadsheetId ? `
+          <div style="margin-top:8px">
+            <a class="btn btn-sm" href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(extractDriveFileId(cfg.spreadsheetId))}/edit" target="_blank" rel="noopener">Obrir Google Sheet</a>
+          </div>
+        ` : ""}
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">Còpia de seguretat local (JSON)</h3>
+        <p class="muted" style="margin-top:0">Funciona sempre en local, tant si fas servir JSON com Google Sheets.</p>
+        <div class="toolbar">
           <button class="btn btn-primary" id="btnExport">Exportar discursos_db.json</button>
           <label class="btn" style="cursor:pointer">
             Importar JSON
             <input type="file" id="inputImport" accept=".json,application/json" hidden />
           </label>
-          <button class="btn btn-danger" id="btnResetDemo">Restablir dades de prova</button>
         </div>
-        <div class="muted" style="margin-top:8px">
+        <div class="muted">
           Última actualització local: <strong>${new Date(state.db.meta.updated_at).toLocaleString("ca-ES")}</strong>
         </div>
       </div>
 
       <div class="card">
-        <h3 class="card-title">Sincronització amb Google Drive API v3 (compartible entre comptes)</h3>
-        <p class="muted" style="margin-top:0">
-          Comparteix el fitxer <code>${DRIVE_FILE_NAME}</code> des de Google Drive amb els altres comptes (permís <strong>Editor</strong>).
-          Abans de pujar canvis comprova <code>modifiedTime</code> per evitar conflictes.
-        </p>
-        <div class="form-group">
-          <label>Client ID d'OAuth 2.0 (Google Cloud)</label>
-          <input type="text" id="driveClientId" class="input" placeholder="Ex: 123456789-abc.apps.googleusercontent.com" value="${esc(cfg.clientId)}" />
-        </div>
-        <div class="form-group">
-          <label>Enllaç o ID del fitxer compartit (opcional, recomanat si el comparteixes amb altres comptes)</label>
-          <input type="text" id="driveSharedFileId" class="input" placeholder="Enganxa l'enllaç de Google Drive o l'ID del fitxer" value="${esc(cfg.sharedFileId || "")}" />
-        </div>
-        <div class="toolbar" style="margin-top:10px">
-          <button class="btn" id="btnSaveDriveCfg">Desar configuració</button>
-          <button class="btn btn-blue" id="btnDriveConnect">Connectar Google Drive</button>
-          <button class="btn btn-primary" id="btnDrivePush">Pujar canvis</button>
-          <button class="btn" id="btnDrivePull">Baixar canvis</button>
-        </div>
-        <div id="driveStatus" class="muted" style="margin-top:6px">
-          Última sincronització: <strong>${lastSyncTxt}</strong>${cfg.fileId ? ` · ID actiu: <code>${esc(cfg.fileId)}</code>` : ""}${gdriveToken ? " · Sessió activa" : ""}
-        </div>
+        <h3 class="card-title">Instal·lació a Android / Windows</h3>
+        <p class="muted" style="margin-top:0">Afegeix l'app a la pantalla d'inici per obrir-la a pantalla completa i treballar offline.</p>
+        <button class="btn btn-primary" id="btnInstallCard">Instal·lar aplicació</button>
       </div>
     `;
+
+    container.querySelector("#optModeDemo").onclick = () => setMode("demo");
+    container.querySelector("#optModeReal").onclick = () => setMode("real");
+    const clearRealBtn = container.querySelector("#btnClearReal");
+    if (clearRealBtn) {
+      clearRealBtn.onclick = () => {
+        if (!confirm("Això buidarà totes les dades reals locals d'aquest dispositiu (no esborrarà res de Google Drive/Sheets). Continuar?")) return;
+        state.db = createEmptyData();
+        saveDB();
+        render();
+        showToast("Dades reals locals buidades");
+      };
+    }
+
+    container.querySelector("#optBackendJson").onclick = () => {
+      const c = loadDriveCfg();
+      c.backend = "json";
+      c.lastSyncRemoteTime = null;
+      saveDriveCfg(c);
+      render();
+    };
+    container.querySelector("#optBackendSheets").onclick = () => {
+      const c = loadDriveCfg();
+      c.backend = "sheets";
+      c.lastSyncRemoteTime = null;
+      saveDriveCfg(c);
+      render();
+    };
+
+    container.querySelector("#btnSaveDriveCfg").onclick = () => {
+      const current = loadDriveCfg();
+      const newClientId = container.querySelector("#driveClientId").value.trim();
+      if (newClientId !== current.clientId) gdriveToken = null;
+      current.clientId = newClientId;
+      if (isSheets) {
+        current.spreadsheetId = extractDriveFileId(container.querySelector("#driveSpreadsheetId").value);
+      } else {
+        current.sharedFileId = extractDriveFileId(container.querySelector("#driveSharedFileId").value);
+      }
+      saveDriveCfg(current);
+      showToast("Configuració desada");
+      setDriveStatus("Configuració desada. Prem 'Connectar Google'.");
+    };
+
+    const createSheetBtn = container.querySelector("#btnCreateSheet");
+    if (createSheetBtn) createSheetBtn.onclick = handleCreateNewSheet;
+
+    container.querySelector("#btnDriveConnect").onclick = handleDriveConnect;
+    container.querySelector("#btnDrivePush").onclick = () => handleDrivePush(false);
+    container.querySelector("#btnDrivePull").onclick = handleDrivePull;
+    container.querySelector("#btnInstallCard").onclick = triggerInstall;
 
     container.querySelector("#btnExport").onclick = () => {
       const blob = new Blob([JSON.stringify(state.db, null, 2)], { type: "application/json" });
@@ -1326,29 +1839,16 @@
       reader.readAsText(file);
     };
 
-    container.querySelector("#btnResetDemo").onclick = () => {
-      if (!confirm("Es borraran les dades actuals i es carregaran les de prova. Continuar?")) return;
-      state.db = createSeedData();
-      saveDB();
-      render();
-      showToast("Dades de prova carregades");
-    };
-
-    container.querySelector("#btnSaveDriveCfg").onclick = () => {
-      const current = loadDriveCfg();
-      const newClientId = container.querySelector("#driveClientId").value.trim();
-      const newSharedId = extractDriveFileId(container.querySelector("#driveSharedFileId").value);
-      if (newClientId !== current.clientId) gdriveToken = null;
-      current.clientId = newClientId;
-      current.sharedFileId = newSharedId;
-      saveDriveCfg(current);
-      showToast("Configuració desada");
-      setDriveStatus("Configuració desada. Prem 'Connectar Google Drive'.");
-    };
-
-    container.querySelector("#btnDriveConnect").onclick = handleDriveConnect;
-    container.querySelector("#btnDrivePush").onclick = () => handleDrivePush(false);
-    container.querySelector("#btnDrivePull").onclick = handleDrivePull;
+    const resetDemoBtn = container.querySelector("#btnResetDemo");
+    if (resetDemoBtn) {
+      resetDemoBtn.onclick = () => {
+        if (!confirm("Es restabliran les dades de prova al seu estat inicial. Continuar?")) return;
+        state.db = createSeedData();
+        saveDB();
+        render();
+        showToast("Dades de prova restablertes");
+      };
+    }
   }
 
   /* -------------------- ARRANCA -------------------- */
@@ -1357,19 +1857,34 @@
     if (btn) setView(btn.dataset.view);
   });
 
+  document.getElementById("menuToggle").onclick = openDrawer;
+  document.getElementById("sidebarClose").onclick = closeDrawer;
+  document.getElementById("sidebarBackdrop").onclick = closeDrawer;
+
+  document.getElementById("btnInstallBanner").onclick = triggerInstall;
+  document.getElementById("btnInstallDrawer").onclick = triggerInstall;
+  document.getElementById("btnDismissInstall").onclick = () => {
+    document.getElementById("installBanner").classList.add("hidden");
+  };
+
   document.getElementById("modalClose").onclick = closeModal;
   document.getElementById("modalBackdrop").onclick = e => {
     if (e.target.id === "modalBackdrop") closeModal();
   };
 
   document.addEventListener("keydown", e => {
-    if (e.key === "Escape") closeModal();
+    if (e.key === "Escape") {
+      closeModal();
+      closeDrawer();
+    }
     if (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
       const search = document.querySelector(".search-input");
       if (search) { e.preventDefault(); search.focus(); }
     }
   });
 
+  loadMode();
   loadDB();
+  updateInstallUI();
   render();
 })();

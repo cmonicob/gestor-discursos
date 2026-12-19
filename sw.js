@@ -1,4 +1,4 @@
-const CACHE_NAME = "gestor-discursos-v2";
+const CACHE_NAME = "gestor-discursos-v4";
 const ASSETS = [
   "./",
   "./index.html",
@@ -25,8 +25,12 @@ self.addEventListener("activate", event => {
 
 self.addEventListener("fetch", event => {
   const url = event.request.url;
-  // No cachejar peticions a Google OAuth / Drive API
-  if (url.includes("googleapis.com") || url.includes("accounts.google.com")) {
+  // No cachejar peticions a Google OAuth / Drive / Sheets API
+  if (
+    url.includes("googleapis.com") ||
+    url.includes("accounts.google.com") ||
+    url.includes("sheets.googleapis.com")
+  ) {
     return;
   }
 
