@@ -28,16 +28,45 @@
   }
 
   function updateInstallUI() {
-    const show = Boolean(deferredInstallPrompt) && !isStandalone();
+    const standalone = isStandalone();
+    const canPrompt = Boolean(deferredInstallPrompt) && !standalone;
     const banner = document.getElementById("installBanner");
     const drawerBtn = document.getElementById("btnInstallDrawer");
-    if (banner) banner.classList.toggle("hidden", !show);
-    if (drawerBtn) drawerBtn.classList.toggle("hidden", !show);
+    if (banner) banner.classList.toggle("hidden", !canPrompt);
+    // El botó del menú lateral es mostra sempre que no estigui ja instal·lada com a app
+    if (drawerBtn) drawerBtn.classList.toggle("hidden", standalone);
+  }
+
+  function openInstallHelpModal() {
+    const ua = navigator.userAgent || "";
+    const isIOS = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
+    const isAndroid = /Android/i.test(ua);
+    let hint = "";
+    if (isIOS) {
+      hint = "<p>En <strong>iPhone / iPad (Safari)</strong>, prem el botó <strong>Compartir</strong> i tria <strong>Afegir a la pantalla d'inici</strong>.</p>";
+    } else if (isAndroid) {
+      hint = "<p>En <strong>Android (Chrome)</strong>, prem el menú de tres punts (<strong>⋮</strong>) i selecciona <strong>Instal·lar aplicació</strong> (no 'Afegir a la pantalla d'inici') perquè s'instal·li a la caixa d'aplicacions.</p>";
+    } else {
+      hint = "<p>En <strong>Windows, macOS o Linux</strong>, prem la icona d'instal·lació a la dreta de la barra d'adreces (Chrome/Edge) o al menú del navegador tria <strong>Instal·lar Gestor de Discursos</strong>.</p>";
+    }
+    openModal("Instal·lar Gestor de Discursos", `
+      ${hint}
+      <p class="muted">Un cop instal·lada, s'obrirà en finestra pròpia, tindrà icona a la caixa d'aplicacions / escriptori i funcionarà offline.</p>
+      <div class="modal-footer">
+        <button class="btn btn-primary" id="btnCloseInstallHelp">Entesos</button>
+      </div>
+    `, body => {
+      body.querySelector("#btnCloseInstallHelp").onclick = closeModal;
+    });
   }
 
   async function triggerInstall() {
+    if (isStandalone()) {
+      showToast("L'aplicació ja està instal·lada.");
+      return;
+    }
     if (!deferredInstallPrompt) {
-      showToast("Obre el menú del navegador i prem 'Instal·lar aplicació'.");
+      openInstallHelpModal();
       return;
     }
     deferredInstallPrompt.prompt();

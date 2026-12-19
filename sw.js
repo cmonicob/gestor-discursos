@@ -1,10 +1,12 @@
-const CACHE_NAME = "gestor-discursos-v4";
+const CACHE_NAME = "gestor-discursos-v5";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
-  "./manifest.json"
+  "./manifest.json",
+  "./icon-192.png",
+  "./icon-512.png"
 ];
 
 self.addEventListener("install", event => {
