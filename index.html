@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#e86b1a" />
+  <title>Gestor de Discursos</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="styles.css" />
+  <!-- Només s'utilitza si actives la sincronització amb Google Drive -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Navegació lateral (escriptori) / inferior (mòbil) -->
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span>Gestor Discursos</span>
+      </div>
+      <nav class="nav" id="mainNav">
+        <button class="nav-btn active" data-view="resum">Resum</button>
+        <button class="nav-btn" data-view="programacio">Programació</button>
+        <button class="nav-btn" data-view="rotacio">Rotació</button>
+        <button class="nav-btn" data-view="discursants">Discursants</button>
+        <button class="nav-btn" data-view="catalegs">Sales i Discursos</button>
+        <button class="nav-btn" data-view="dades">Dades / Sync</button>
+      </nav>
+      <div class="sidebar-foot" id="ownHallBadge"></div>
+    </aside>
+
+    <!-- Contingut principal -->
+    <main class="main">
+      <header class="topbar">
+        <h1 id="pageTitle">Resum</h1>
+        <div class="topbar-actions" id="topbarActions"></div>
+      </header>
+
+      <section id="viewContainer" class="content"></section>
+    </main>
+  </div>
+
+  <!-- Modal genèric -->
+  <div id="modalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal" id="modalBox">
+      <div class="modal-header">
+        <h2 id="modalTitle">Títol</h2>
+        <button class="icon-btn" id="modalClose" aria-label="Tancar">&times;</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Notificació toast -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="app.js"></script>
+  <script>
+    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
