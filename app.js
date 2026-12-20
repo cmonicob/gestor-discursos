@@ -641,6 +641,12 @@
           hint.textContent = tipus === "ENTRANT"
             ? "Cap discursant extern actiu té aquest discurs preparat."
             : "Cap discursant propi actiu té aquest discurs preparat.";
+          if (tipus === "ENTRANT") {
+            selSala.innerHTML = `<option value="">— Sense sala d'origen —</option>`;
+            selSala.disabled = true;
+          } else {
+            syncSalaFromSpeaker();
+          }
         } else {
           selDiscursant.disabled = false;
           btnSave.disabled = false;
@@ -658,7 +664,21 @@
         if (selTipus.value === "ENTRANT") {
           const speaker = getDiscursant(selDiscursant.value);
           if (speaker && speaker.sala_id) {
+            const originSala = getSala(speaker.sala_id);
+            selSala.innerHTML = `<option value="${esc(speaker.sala_id)}">${esc(originSala?.nom || speaker.sala_id)}</option>`;
             selSala.value = speaker.sala_id;
+            selSala.disabled = true;
+          } else {
+            selSala.innerHTML = `<option value="">— Sense sala d'origen —</option>`;
+            selSala.disabled = true;
+          }
+        } else {
+          const currentSalaVal = selSala.value || ev.sala_id;
+          const destSales = state.db.sales.filter(s => !own || s.id !== own.id || (existing && s.id === existing.sala_id));
+          selSala.disabled = false;
+          selSala.innerHTML = destSales.map(s => `<option value="${s.id}" ${s.id === currentSalaVal ? "selected" : ""}>${esc(s.nom)}</option>`).join("");
+          if (!selSala.value && destSales[0]) {
+            selSala.value = destSales[0].id;
           }
         }
       }
@@ -687,9 +707,11 @@
           id: existing ? existing.id : uid("prog"),
           data: fd.get("data"),
           tipus: fd.get("tipus"),
-          discursant_id: fd.get("discursant_id"),
-          sala_id: fd.get("sala_id"),
-          discurs_id: fd.get("discurs_id"),
+          discursant_id: selDiscursant.value,
+          sala_id: selTipus.value === "ENTRANT"
+            ? (getDiscursant(selDiscursant.value)?.sala_id || selSala.value)
+            : selSala.value,
+          discurs_id: selDiscurs.value,
           estat: fd.get("estat"),
           notes: fd.get("notes").trim()
         };
