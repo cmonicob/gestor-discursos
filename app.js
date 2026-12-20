@@ -1758,7 +1758,6 @@
           <div class="form-group">
             <label>Enllaç o ID del Google Sheet compartit</label>
             <input type="text" id="driveSpreadsheetId" class="input" placeholder="Enganxa l'enllaç de Google Sheets o crea'n un de nou" value="${esc(cfg.spreadsheetId || "")}" />
-            <div class="muted" style="font-size:11.5px">Cal activar <strong>Google Drive API</strong> i <strong>Google Sheets API</strong> al teu projecte de Google Cloud.</div>
           </div>
         ` : `
           <div class="form-group">

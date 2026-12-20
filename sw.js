@@ -1,4 +1,4 @@
-const CACHE_NAME = "gestor-discursos-v6";
+const CACHE_NAME = "gestor-discursos-v7";
 const ASSETS = [
   "./",
   "./index.html",
