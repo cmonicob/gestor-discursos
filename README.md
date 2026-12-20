@@ -33,7 +33,7 @@ Com que és una aplicació pública sense backend, cadascú ha de crear el seu p
 2. Tipus d'aplicació: **Aplicació web**.
 3. A **Orígens autoritzats de JavaScript**, afegeix l'URL base d'aquesta aplicació desplegada **sense** el nom del repositori ni barra final:
    ```
-   https://EL-TEU-USUARI.github.io
+   https://cmonicob.github.io
    ```
 4. Prem **Crear** i copia el **Client ID** generat (`xxxx.apps.googleusercontent.com`).
 
